@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS / 北斗时间时钟与转换</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f9;--panel:#ffffff;--line:#d9e3ee;--muted:#62738a;--text:#1b2a3a;--blue:#1769c4;--cyan:#0e8f8a;--gold:#b97f18}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#d9e6f4 0,#eef3f9 58%);color:var(--text);font:15px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;padding:28px 18px}
+main{max-width:1120px;margin:auto}header{text-align:center;margin-bottom:24px}h1{font-size:clamp(25px,4vw,38px);margin:0 0 7px;letter-spacing:.04em}header p{color:var(--muted);margin:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.col{display:grid;grid-template-columns:1fr;gap:16px;align-content:start}.panel{background:linear-gradient(145deg,#ffffff,#f2f7fc);border:1px solid var(--line);border-radius:15px;padding:20px;box-shadow:0 10px 26px #b9c9dd45}
+.panel h2{font-size:17px;color:var(--muted);font-weight:600;margin:0 0 12px}.clock{font-variant-numeric:tabular-nums;font-size:clamp(27px,4vw,42px);font-weight:650;letter-spacing:.025em;white-space:nowrap}.date{font-size:17px;margin-top:4px;color:#42566e}.sub{font-size:13px;color:var(--muted);margin-top:10px}
+.gps .clock{color:var(--blue)}.bd .clock{color:var(--cyan)}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.duo .clock{font-size:clamp(22px,3vw,32px)}.duo-label{font-size:13px;color:var(--muted);margin-bottom:4px}
+#pTotal{display:flex;flex-direction:column}
+#pTotal .metrics{flex:1;grid-auto-rows:1fr}
+#pTotal .metric{display:flex;flex-direction:column;justify-content:center;padding:20px 18px}
+#pTotal .metric .value{font-size:clamp(24px,2.6vw,32px)}
+.wide{grid-column:1/-1}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.metrics.one{grid-template-columns:1fr}.metric{padding:16px;border-radius:11px;background:#f3f7fb;border:1px solid #e0e9f3;min-width:0}.metric .label{font-size:13px;color:var(--muted);margin-bottom:8px}.metric .value{font-size:clamp(18px,2.5vw,25px);font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metric.g .value{color:var(--blue)}.metric.b .value{color:var(--cyan)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:13px;font-weight:600}td:last-child{text-align:right}tr:last-child td{border-bottom:0}
+.note{color:var(--muted);font-size:13px;margin:14px 2px 0}.status{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:16px}
+/* ===== 时间转换面板 ===== */
+.modebar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.modebar button{background:#f2f6fa;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:7px 18px;font:inherit;font-size:14px;cursor:pointer;transition:border-color .15s,color .15s}
+.modebar button:hover{color:var(--text);border-color:#a9bed4}
+.modebar button.on{background:linear-gradient(145deg,#dff4ef,#cdeee7);border-color:var(--cyan);color:#0b6f68;font-weight:600}
+.fields{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.fields.sec{grid-template-columns:1fr}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0}
+.fld label{font-size:13px;color:var(--muted)}
+.fld input{width:100%;background:#ffffff;border:1px solid #c8d7e6;border-radius:9px;color:var(--text);font:inherit;font-size:15px;padding:9px 10px;font-variant-numeric:tabular-nums;outline:none}
+.fld input:focus{border-color:var(--cyan)}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+.btn{background:linear-gradient(145deg,#1b9aa1,#11787f);border:1px solid #24a3a8;color:#ffffff;border-radius:9px;padding:9px 26px;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;border-color:var(--line);color:var(--muted);font-weight:500}
+.err{color:#bf3b1c;font-size:13px}
+.res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.res .metric{padding:14px}.res .metric .value{font-size:clamp(15px,2vw,20px)}
+.res+.metrics{margin-top:14px}
+.hidden{display:none!important}
+@media(max-width:680px){body{padding:18px 12px}.grid{grid-template-columns:1fr}.wide{grid-column:auto}.metrics{grid-template-columns:1fr}.panel{padding:16px}.fields{grid-template-columns:repeat(3,minmax(0,1fr))}.res{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>GPS / 北斗时间时钟</h1><p>实时显示 UTC、GPS Time、BeiDou Time 及两套系统累计秒值；支持任意时间系统输入相互转换</p></header>
+<section class="grid">
+  <div class="col">
+    <article class="panel" id="pUtc"><h2>UTC 世界协调时 / 北京时间</h2>
+      <div class="duo">
+        <div><div class="duo-label">UTC</div><div class="clock" id="utcClock">—</div><div class="date" id="utcDate">—</div></div>
+        <div><div class="duo-label">北京时间（UTC+8）</div><div class="clock" id="bjClock">—</div><div class="date" id="bjDate">—</div></div>
+      </div>
+      <div class="sub">北京时间 = UTC + 8 h，无夏令时；闰秒以系统 UTC 时间为准</div>
+    </article>
+    <article class="panel gps" id="pGps"><h2>GPS Time</h2><div class="clock" id="gpsClock">—</div><div class="date" id="gpsDate">—</div><div class="sub">GPS 周 / 周内秒</div></article>
+    <article class="panel bd" id="pBd"><h2>BeiDou Time（BDT）</h2><div class="clock" id="bdClock">—</div><div class="date" id="bdDate">—</div><div class="sub">北斗周 / 周内秒</div></article>
+  </div>
+  <div class="col">
+    <article class="panel" id="pTotal"><h2>累计秒值（自各自系统历元起连续计数）</h2>
+      <div class="metrics one">
+        <div class="metric g"><div class="label">GPS 累计秒值（1980-01-06 00:00:00 GPS）</div><div class="value" id="gpsTotal">—</div></div>
+        <div class="metric b"><div class="label">BDT 累计秒值（2006-01-01 00:00:00 BDT）</div><div class="value" id="bdTotal">—</div></div>
+      </div>
+      <div class="status"><span id="localInfo">本机刷新时间：—</span><span>每秒更新</span></div>
+    </article>
+  </div>
+  <article class="panel wide" id="convPanel">
+    <h2>时间转换（输入任一系统时间，转换出全部系统）</h2>
+    <div class="modebar" id="modeBar">
+      <button type="button" data-mode="utc" class="on">UTC</button>
+      <button type="button" data-mode="gps">GPS Time</button>
+      <button type="button" data-mode="bdt">BDT 时间</button>
+      <button type="button" data-mode="gpss">GPS 累计秒</button>
+      <button type="button" data-mode="bdts">BDT 累计秒</button>
+    </div>
+    <div class="fields" id="dtFields">
+      <div class="fld"><label>年</label><input id="inY" inputmode="numeric" placeholder="2026"></div>
+      <div class="fld"><label>月</label><input id="inMo" inputmode="numeric" placeholder="12"></div>
+      <div class="fld"><label>日</label><input id="inD" inputmode="numeric" placeholder="29"></div>
+      <div class="fld"><label>时</label><input id="inH" inputmode="numeric" placeholder="12"></div>
+      <div class="fld"><label>分</label><input id="inMi" inputmode="numeric" placeholder="00"></div>
+      <div class="fld"><label>秒（可小数）</label><input id="inS" inputmode="decimal" placeholder="00.000"></div>
+    </div>
+    <div class="fields sec hidden" id="secFields">
+      <div class="fld"><label id="secLabel">GPS 累计秒值（自 1980-01-06 00:00:00 GPS）</label><input id="inSec" inputmode="decimal" placeholder="1482537600.123"></div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="btnConv">转换</button>
+      <button type="button" class="btn ghost" id="btnNow">填入当前时间</button>
+      <span class="err" id="convMsg"></span>
+    </div>
+    <div class="res hidden" id="convRes">
+      <div class="metric"><div class="label">UTC 时间</div><div class="value" id="rUtcT">—</div><div class="sub" id="rUtcD">—</div></div>
+      <div class="metric g"><div class="label">GPS 时间</div><div class="value" id="rGpsT">—</div><div class="sub" id="rGpsD">—</div></div>
+      <div class="metric b"><div class="label">BDT 时间</div><div class="value" id="rBdT">—</div><div class="sub" id="rBdD">—</div></div>
+    </div>
+    <div class="metrics hidden" id="convRes2">
+      <div class="metric g"><div class="label">GPS 累计秒值（自 1980-01-06 00:00:00 GPS）</div><div class="value" id="rGpsS">—</div></div>
+      <div class="metric b"><div class="label">BDT 累计秒值（自 2006-01-01 00:00:00 BDT）</div><div class="value" id="rBdS">—</div></div>
+    </div>
+    <div class="note">按当前 GPS−UTC = +18 s、BDT−UTC = +4 s 固定时差换算（该时差自 2017-01-01 起有效，更早历元不含历史闰秒）。GPS 周括号内为 1024 取模周计数。支持小数秒，精确到毫秒；在任一输入框内按回车直接转换。</div>
+  </article>
+  <article class="panel wide"><h2>时间系统关系</h2><table><tbody>
+    <tr><td>GPS − UTC</td><td id="gpsUtc">—</td></tr>
+    <tr><td>BDT − UTC</td><td id="bdUtc">—</td></tr>
+    <tr><td>GPS − BDT</td><td id="gpsBd">—</td></tr>
+  </tbody></table><div class="note">本页面按当前 GPS−UTC = 18 s、BDT−UTC = +4 s 计算。若未来发生闰秒调整，请更新脚本中的参数。</div></article>
+</section>
+<p class="note">说明：GPS 与 BDT 均为连续时间系统，不插入闰秒。GPS 历元为 1980-01-06，BDT 历元为 2006-01-01。时钟面板的累计秒值采用 Unix UTC 毫秒时间结合固定时差换算，显示到整秒；周内秒按连续时间计算。</p>
+</main>
+<script>
+"use strict";
+// 当前时差参数（单位：秒）。2026-12-29：GPS-UTC = +18 s；BDT-UTC = +4 s。
+const GPS_UTC_OFFSET = 18;
+const BDT_UTC_OFFSET = 4;
+const GPS_EPOCH_UTC_MS = Date.UTC(1980,0,6,0,0,0);
+const BDT_EPOCH_UTC_MS = Date.UTC(2006,0,1,0,0,0);
+// BDT历元定义时 BDT=UTC；GPS历元定义时 GPS=UTC。
+const WEEK = 604800;
+const fmt = n => n.toLocaleString("en-US",{minimumFractionDigits:3,maximumFractionDigits:3}); // 转换面板输出：毫秒
+const fmtSec = n => Math.round(n).toLocaleString("en-US"); // 时钟面板输出：整秒
+const pad = n => String(n).padStart(2,"0");
+const $id = id => document.getElementById(id);
+function dateParts(ms){const d=new Date(ms);return {d,txt:`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`,time:`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`};} // 时钟面板：整秒
+function datePartsMs(ms){const d=new Date(ms);return {txt:`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`,time:`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${String(d.getUTCMilliseconds()).padStart(3,"0")}`};} // 转换面板：毫秒
+function weekParts(total){const w=Math.floor(total/WEEK);return {week:w,sow:total-w*WEEK};}
+function update(){
+ const utcMs=Date.now();
+ const gpsMs=utcMs+GPS_UTC_OFFSET*1000;
+ const bdMs=utcMs+BDT_UTC_OFFSET*1000;
+ const utc=dateParts(utcMs),gps=dateParts(gpsMs),bd=dateParts(bdMs),bj=dateParts(utcMs+8*3600*1000);
+ const gpsSec=(gpsMs-GPS_EPOCH_UTC_MS)/1000;
+ const bdSec=(bdMs-BDT_EPOCH_UTC_MS)/1000;
+ const gw=weekParts(gpsSec),bw=weekParts(bdSec);
+ $id("utcClock").textContent=utc.time;
+ $id("utcDate").textContent=utc.txt+" UTC";
+ $id("bjClock").textContent=bj.time;
+ $id("bjDate").textContent=bj.txt+" · UTC+8";
+ $id("gpsClock").textContent=gps.time;
+ $id("gpsDate").textContent=`${gps.txt} GPS  ·  Week ${gw.week}  ·  SOW ${fmtSec(gw.sow)}`;
+ $id("bdClock").textContent=bd.time;
+ $id("bdDate").textContent=`${bd.txt} BDT  ·  Week ${bw.week}  ·  SOW ${fmtSec(bw.sow)}`;
+ $id("gpsUtc").textContent=`+${GPS_UTC_OFFSET} s`;
+ $id("bdUtc").textContent=`${BDT_UTC_OFFSET} s`;
+ $id("gpsBd").textContent=`+${GPS_UTC_OFFSET-BDT_UTC_OFFSET} s`;
+ $id("gpsTotal").textContent=fmtSec(gpsSec)+" s";
+ $id("bdTotal").textContent=fmtSec(bdSec)+" s";
+ $id("localInfo").textContent="本机刷新时间："+new Date().toLocaleTimeString("zh-CN",{hour12:false});
+ alignTotal();
+}
+// 右列累计秒值面板上沿对齐 GPS Time 面板上沿、下沿对齐 BDT 面板下沿（窄屏单列时恢复自然高度）
+function alignTotal(){
+ if(!window.matchMedia("(min-width:681px)").matches){$id("pTotal").style.marginTop="";$id("pTotal").style.height="";return;}
+ const a=$id("pUtc").getBoundingClientRect(),g=$id("pGps").getBoundingClientRect(),bd=$id("pBd").getBoundingClientRect();
+ $id("pTotal").style.marginTop=(g.top-a.top)+"px";
+ $id("pTotal").style.height=(bd.bottom-g.top)+"px";
+}
+update();setInterval(update,1000);
+
+// ===== 时间转换工具 =====
+const SEC_LABEL={gpss:"GPS 累计秒值（自 1980-01-06 00:00:00 GPS）",bdts:"BDT 累计秒值（自 2006-01-01 00:00:00 BDT）"};
+const MODE_NAME={utc:"UTC",gps:"GPS Time",bdt:"BDT 时间",gpss:"GPS 累计秒",bdts:"BDT 累计秒"};
+let convMode="utc";
+
+$id("modeBar").addEventListener("click",e=>{
+ const b=e.target.closest("button[data-mode]");if(!b)return;
+ convMode=b.dataset.mode;
+ $id("modeBar").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));
+ const isSec=convMode==="gpss"||convMode==="bdts";
+ $id("dtFields").classList.toggle("hidden",isSec);
+ $id("secFields").classList.toggle("hidden",!isSec);
+ $id("secLabel").textContent=SEC_LABEL[convMode];
+ (isSec?$id("inSec"):$id("inY")).focus();
+});
+
+function readDtFields(){
+ const y=+$id("inY").value,mo=+$id("inMo").value,d=+$id("inD").value;
+ const h=+$id("inH").value,mi=+$id("inMi").value,s=+$id("inS").value;
+ if(!Number.isFinite(y)||!Number.isInteger(y)||y<1||y>9999)throw new Error("年份应为 1-9999 的整数");
+ if(!Number.isInteger(mo)||mo<1||mo>12)throw new Error("月份应为 1-12");
+ if(!Number.isInteger(d)||d<1||d>31)throw new Error("日期超出范围");
+ if(!Number.isInteger(h)||h<0||h>23)throw new Error("小时应为 0-23");
+ if(!Number.isInteger(mi)||mi<0||mi>59)throw new Error("分钟应为 0-59");
+ if(!Number.isFinite(s)||s<0||s>=60)throw new Error("秒应为 0-59.999（支持毫秒小数）");
+ const base=Date.UTC(y,mo-1,d,h,mi);
+ const chk=new Date(base);
+ if(chk.getUTCFullYear()!==y||chk.getUTCMonth()!==mo-1||chk.getUTCDate()!==d)throw new Error("该月没有这一天");
+ return base+Math.round(s*1000);
+}
+
+function convert(){
+ const msg=$id("convMsg");msg.textContent="";
+ let utcMs;
+ try{
+  if(convMode==="utc"||convMode==="gps"||convMode==="bdt"){
+   const off=convMode==="gps"?GPS_UTC_OFFSET:convMode==="bdt"?BDT_UTC_OFFSET:0;
+   utcMs=readDtFields()-off*1000;
+  }else{
+   const v=parseFloat($id("inSec").value);
+   if(!Number.isFinite(v)||v<0)throw new Error("请输入不小于 0 的累计秒值");
+   const ep=convMode==="gpss"?GPS_EPOCH_UTC_MS:BDT_EPOCH_UTC_MS;
+   const off=convMode==="gpss"?GPS_UTC_OFFSET:BDT_UTC_OFFSET;
+   utcMs=ep+v*1000-off*1000;
+  }
+ }catch(err){msg.textContent="输入无效："+err.message;$id("convRes").classList.add("hidden");$id("convRes2").classList.add("hidden");return;}
+ renderResult(utcMs);
+ msg.textContent=`已按 ${MODE_NAME[convMode]} 输入完成转换`;
+}
+
+function renderResult(utcMs){
+ const gpsMs=utcMs+GPS_UTC_OFFSET*1000,bdMs=utcMs+BDT_UTC_OFFSET*1000;
+ const utc=datePartsMs(utcMs),gps=datePartsMs(gpsMs),bd=datePartsMs(bdMs);
+ const gpsSec=(gpsMs-GPS_EPOCH_UTC_MS)/1000,bdSec=(bdMs-BDT_EPOCH_UTC_MS)/1000;
+ const gw=weekParts(gpsSec),bw=weekParts(bdSec);
+ $id("rUtcT").textContent=utc.time;$id("rUtcD").textContent=utc.txt+" UTC";
+ $id("rGpsT").textContent=gps.time;
+ $id("rGpsD").textContent=`${gps.txt} GPS · GPS 周 ${gw.week} · 周计数(模1024) ${gw.week%1024} · 周内秒 ${fmt(gw.sow)}`;
+ $id("rBdT").textContent=bd.time;
+ $id("rBdD").textContent=`${bd.txt} BDT · 北斗周 ${bw.week} · 周内秒 ${fmt(bw.sow)}`;
+ $id("rGpsS").textContent=fmt(gpsSec)+" s";
+ $id("rBdS").textContent=fmt(bdSec)+" s";
+ $id("convRes").classList.remove("hidden");
+ $id("convRes2").classList.remove("hidden");
+ if(gpsSec<0||bdSec<0)$id("convMsg").textContent="提示：输入时刻早于对应系统历元，累计秒值为负";
+}
+
+$id("btnConv").addEventListener("click",convert);
+$id("convPanel").querySelectorAll("input").forEach(el=>el.addEventListener("keydown",e=>{
+ if(e.key==="Enter"){e.preventDefault();convert();}
+}));
+
+function fillNow(silent){
+ const now=Date.now();
+ if(convMode==="utc"||convMode==="gps"||convMode==="bdt"){
+  const off=convMode==="gps"?GPS_UTC_OFFSET:convMode==="bdt"?BDT_UTC_OFFSET:0;
+  const p=datePartsMs(now+off*1000);
+  const [y,mo,d]=p.txt.split("-"),t=p.time.split(":");
+  $id("inY").value=y;$id("inMo").value=mo;$id("inD").value=d;
+  $id("inH").value=t[0];$id("inMi").value=t[1];$id("inS").value=t[2];
+ }else{
+  const ep=convMode==="gpss"?GPS_EPOCH_UTC_MS:BDT_EPOCH_UTC_MS;
+  const off=convMode==="gpss"?GPS_UTC_OFFSET:BDT_UTC_OFFSET;
+  $id("inSec").value=((now+off*1000-ep)/1000).toFixed(3);
+ }
+ if(!silent)$id("convMsg").textContent=`已填入当前 ${MODE_NAME[convMode]}，回车或点「转换」查看结果`;
+}
+$id("btnNow").addEventListener("click",()=>fillNow(false));
+fillNow(true); // 页面加载时预填当前 UTC
+</script>
+</body>
+</html>
